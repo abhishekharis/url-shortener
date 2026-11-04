@@ -14,7 +14,7 @@ public class IndexModel(LinkService links) : PageModel
         (1, "In 1 day"), (7, "In 7 days"), (30, "In 30 days"), (0, "Never"),
     ];
 
-    [BindProperty] public string? Url { get; set; }
+    [BindProperty] public new string? Url { get; set; }
     [BindProperty] public string? Alias { get; set; }
     [BindProperty] public int ExpiryDays { get; set; } = 30;
 

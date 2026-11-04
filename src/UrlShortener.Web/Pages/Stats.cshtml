@@ -55,8 +55,7 @@
     <section class="card danger-zone">
         <h2>Deactivate</h2>
         <p class="meta">Stops this short link from redirecting. This can't be undone and the alias stays reserved.</p>
-        <form method="post" asp-page-handler="Deactivate" asp-route-code="@Model.Link.Code" asp-route-token="@Model.Token"
-              onsubmit="return confirm('Deactivate this link? It will stop redirecting.');">
+        <form method="post" asp-page-handler="Deactivate" asp-route-code="@Model.Link.Code" asp-route-token="@Model.Token" data-confirm="Deactivate this link? It will stop redirecting.">
             <button type="submit" class="danger">Deactivate link</button>
         </form>
     </section>

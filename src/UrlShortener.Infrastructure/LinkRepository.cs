@@ -41,6 +41,9 @@ public class LinkRepository(AppDbContext db) : ILinkRepository
     public Task DeactivateAsync(long id, CancellationToken ct = default) =>
         db.Links.Where(l => l.Id == id).ExecuteUpdateAsync(s => s.SetProperty(l => l.IsActive, false), ct);
 
+    public Task<int> DeleteExpiredAsync(DateTime cutoffUtc, CancellationToken ct = default) =>
+        db.Links.Where(l => l.ExpiresAt != null && l.ExpiresAt < cutoffUtc).ExecuteDeleteAsync(ct);
+
     public async Task AddClicksAsync(IReadOnlyList<ClickEvent> clicks, CancellationToken ct = default)
     {
         if (clicks.Count == 0) return;

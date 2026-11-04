@@ -35,7 +35,7 @@ See [ROADMAP.md](ROADMAP.md) for the detailed task list.
 - [x] Milestone 2: core (Base62, create link, redirect) with unit tests
 - [x] Milestone 3: Razor UI
 - [x] Milestone 4: click tracking and stats
-- [ ] Milestone 5: hardening
+- [x] Milestone 5: hardening
 - [ ] Milestone 6: integration tests
 - [ ] Milestone 7: Azure + CI/CD
 - [ ] Milestone 8: polish

@@ -1,11 +1,20 @@
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using UrlShortener.Core;
 using UrlShortener.Infrastructure;
 using UrlShortener.Web;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// One JSON object per log line in deployed environments: App Service / Application Insights can index the fields.
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddJsonConsole();
+}
 
 builder.Services.AddRazorPages();
 builder.Services.AddEndpointsApiExplorer();
@@ -14,10 +23,15 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<AppDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddScoped<ILinkRepository, LinkRepository>();
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<LinkRepository>();
+builder.Services.AddScoped<ILinkRepository>(sp =>
+    new CachingLinkRepository(sp.GetRequiredService<LinkRepository>(), sp.GetRequiredService<IMemoryCache>()));
 builder.Services.AddScoped<LinkService>();
 builder.Services.AddSingleton<ClickQueue>();
 builder.Services.AddHostedService<ClickRecorder>();
+builder.Services.AddHostedService<ExpiredLinkCleaner>();
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
 // Only POSTs (link creation) are limited; page views and redirects are not.
 builder.Services.AddRateLimiter(options =>
@@ -30,6 +44,12 @@ builder.Services.AddRateLimiter(options =>
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) })
             : RateLimitPartition.GetNoLimiter("none"));
 });
+
+// Redirects are cheap and cached, so the limit is generous; it only stops a single address hammering the service.
+builder.Services.Configure<RateLimiterOptions>(o =>
+    o.AddPolicy("redirect", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1) })));
 
 // App Service / reverse proxies terminate TLS, so trust X-Forwarded-* for scheme, host and client IP.
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -52,6 +72,23 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
+app.Use(async (ctx, next) =>
+{
+    var h = ctx.Response.Headers;
+    h["X-Content-Type-Options"] = "nosniff";
+    h["X-Frame-Options"] = "DENY";
+    // The stats URL carries a secret token, so never send it onward as a Referer.
+    h["Referrer-Policy"] = "no-referrer";
+    // Swagger UI relies on inline scripts and styles, so the strict policy covers everything else.
+    if (!ctx.Request.Path.StartsWithSegments("/swagger"))
+    {
+        h["Content-Security-Policy"] =
+            "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; " +
+            "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+    }
+    await next();
+});
+
 app.UseSwagger();
 app.UseSwaggerUI();
 
@@ -61,6 +98,7 @@ app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api"),
 app.UseRouting();
 app.UseRateLimiter();
 
+app.MapHealthChecks("/health");
 app.MapStaticAssets();
 app.MapRazorPages().WithStaticAssets();
 
@@ -68,7 +106,7 @@ var api = app.MapGroup("/api/links").WithTags("Links");
 
 api.MapPost("/", async (CreateLinkRequest req, HttpContext http, LinkService links, CancellationToken ct) =>
     {
-        var result = await links.CreateAsync(req.Url, req.Alias, req.ExpiryDays, http.Request.Host.Host, ct);
+        var result = await links.CreateAsync(req.Url, req.Alias, req.ExpiryDays ?? CreateLinkRequest.DefaultExpiryDays, http.Request.Host.Host, ct);
         if (!result.Succeeded) return Results.BadRequest(new { error = result.Error });
 
         var link = result.Link!;
@@ -124,7 +162,7 @@ app.MapGet("/{code:length(3,32)}", async (
         default:
             return Results.NotFound();
     }
-}).ExcludeFromDescription();
+}).ExcludeFromDescription().RequireRateLimiting("redirect");
 
 app.Run();
 

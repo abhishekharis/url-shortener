@@ -234,6 +234,31 @@ public class LinkServiceTests
     }
 
     [Fact]
+    public async Task PurgeExpired_RemovesOnlyLinksExpiredLongerThanGrace()
+    {
+        await _service.CreateAsync("https://example.com/1", "stale", 1, "short.test");   // expires day 1
+        await _service.CreateAsync("https://example.com/2", "recent", 10, "short.test"); // expires day 10
+        await _service.CreateAsync("https://example.com/3", "forever", null, "short.test");
+
+        _clock.Advance(TimeSpan.FromDays(9)); // "stale" expired 8 days ago, "recent" not yet expired
+
+        var removed = await _service.PurgeExpiredAsync(TimeSpan.FromDays(7));
+
+        Assert.Equal(1, removed);
+        Assert.Equal(["recent", "forever"], _repo.Links.Select(l => l.Code));
+    }
+
+    [Fact]
+    public async Task PurgeExpired_KeepsRecentlyExpiredLinksWithinGrace()
+    {
+        await _service.CreateAsync("https://example.com", "just-expired", 1, "short.test");
+        _clock.Advance(TimeSpan.FromDays(3));
+
+        Assert.Equal(0, await _service.PurgeExpiredAsync(TimeSpan.FromDays(7)));
+        Assert.Single(_repo.Links);
+    }
+
+    [Fact]
     public async Task Get_ReturnsLinkByCode()
     {
         await _service.CreateAsync("https://example.com", "lookup", null, "short.test");
@@ -272,10 +297,18 @@ internal sealed class FakeLinkRepository : ILinkRepository
     public Task<Link?> GetByCodeAsync(string code, CancellationToken ct = default) =>
         Task.FromResult(Links.SingleOrDefault(l => l.Code == code));
 
-    public Task<LinkTarget?> ResolveAsync(string code, CancellationToken ct = default) =>
-        Task.FromResult(Links.SingleOrDefault(l => l.Code == code) is { } l
+    public int ResolveCalls { get; private set; }
+
+    public Task<int> DeleteExpiredAsync(DateTime cutoffUtc, CancellationToken ct = default) =>
+        Task.FromResult(Links.RemoveAll(l => l.ExpiresAt < cutoffUtc));
+
+    public Task<LinkTarget?> ResolveAsync(string code, CancellationToken ct = default)
+    {
+        ResolveCalls++;
+        return Task.FromResult(Links.SingleOrDefault(l => l.Code == code) is { } l
             ? new LinkTarget(l.Id, l.OriginalUrl, l.ExpiresAt, l.IsActive)
             : null);
+    }
 
     public Task DeactivateAsync(long id, CancellationToken ct = default)
     {

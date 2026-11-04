@@ -10,7 +10,7 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 | 2. Core | Done | Base62, create, redirect, plus 73 xUnit tests (Base62, validation, LinkService) |
 | 3. Razor UI | Done | Create form, result + copy, recent links, 404/410/429 pages, post/redirect/get |
 | 4. Tracking and stats | Done | Clicks table, async recorder, manage token, /stats page, stats + delete API (86 unit tests) |
-| 5. Hardening | Partly done | Validation, reserved aliases, rate limiting already in; caching, cleanup job, health check, logging still to do |
+| 5. Hardening | Done | Validation, rate limits (create + redirect), 60s redirect cache, expiry cleanup job, /health, JSON logs, security headers + CSP, case-sensitive codes (93 unit tests) |
 | 6. Integration tests | Not started | |
 | 7. Azure + CI/CD | Not started | |
 | 8. Polish | Not started | |
@@ -25,14 +25,16 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 - `/stats/{code}?token=...` page (totals, 30-day chart, top referrers, deactivate); `GET /api/links/{code}/stats` and `DELETE /api/links/{code}` with the `X-Manage-Token` header. A wrong token returns 404, same as a missing link.
 - Privacy: only the referrer host is stored, the IP is salted+hashed (`Clicks:IpHashSalt`, **override in production**).
 
-### C. Milestone 5: hardening (~2 hrs)
-- [ ] Default API expiry to 30 days to match the form (currently the API defaults to "never").
-- [ ] Cache code -> URL lookups with `IMemoryCache` (short TTL; invalidate on delete).
-- [ ] Nightly `BackgroundService` to purge expired links and old clicks.
-- [ ] Health check endpoint (`/health`) that checks the DB.
-- [ ] Structured logging (Serilog or NLog).
-- [ ] Optional: Cloudflare Turnstile on the create form if bots show up.
-- [ ] Review: the unique-violation exception is logged by EF as an error on duplicate alias; filter or downgrade that log.
+### C. Milestone 5: hardening: DONE
+- API links default to a 30-day expiry (`expiryDays: 0` = never).
+- `CachingLinkRepository` caches redirect lookups for 60s (misses aren't cached; deactivate evicts on the same instance).
+- `ExpiredLinkCleaner` deletes links expired for more than 7 days (clicks cascade), first run 1 min after start, then every 6 h.
+- `/health` checks DB connectivity.
+- JSON console logging outside Development; EF's duplicate-key error log silenced (handled in code).
+- Security headers on every response; strict CSP everywhere except `/swagger`. The one inline `onsubmit` was moved into site.js.
+- Redirects get their own, looser rate limit (300/min per IP).
+- **Bug fixed:** `Links.Code` now uses a case-sensitive collation. Before, generated codes that differ only by case (e.g. `…A` / `…a`, from about the 46th link) would have collided on the unique index.
+- Not done: Serilog/Application Insights wiring (do it in milestone 7 with the Azure resources), Turnstile CAPTCHA (only if bots show up).
 
 ### D. Milestone 6: integration tests (~2 hrs)
 - [ ] `WebApplicationFactory<Program>` + Testcontainers `MsSql` fixture (Docker needed to run).
@@ -56,6 +58,8 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 - The manage token travels in the URL query string for the stats page, so it can appear in browser history and server logs; fine for a demo, mention in the README.
 - Public `GET /api/links/{code}` exposes the click count to anyone who knows the code.
 - Deactivated links keep their alias reserved.
+- The redirect cache is per instance: with several instances a deactivated link can keep redirecting for up to 60s on the others.
+- CSP and the stats page were checked with curl only (headers present, page returns 200); eyeball them once in a browser.
 - Nothing is committed to git yet.
 - Generated codes are sequential (`100001`, `100002`, ...), so links are enumerable. Fine for a demo; mention it, or shuffle the ID before encoding.
 - No .NET SDK on the dev Mac; all `dotnet` commands ran through the `mcr.microsoft.com/dotnet/sdk:10.0` Docker image. `brew install --cask dotnet-sdk` would let you run `dotnet test` directly.

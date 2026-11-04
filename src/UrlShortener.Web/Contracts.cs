@@ -4,7 +4,11 @@ using UrlShortener.Infrastructure;
 
 namespace UrlShortener.Web;
 
-public record CreateLinkRequest(string? Url, string? Alias, int? ExpiryDays);
+/// <param name="ExpiryDays">Days until the link expires. Omit for the default (30); send 0 for "never".</param>
+public record CreateLinkRequest(string? Url, string? Alias, int? ExpiryDays)
+{
+    public const int DefaultExpiryDays = 30;
+}
 
 public record LinkResponse(string Code, string ShortUrl, string OriginalUrl, DateTime CreatedAt, DateTime? ExpiresAt, long ClickCount)
 {

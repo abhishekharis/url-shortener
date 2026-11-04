@@ -31,6 +31,13 @@
         });
     });
 
+    // Forms that ask for confirmation before submitting (kept out of inline handlers for the CSP).
+    document.querySelectorAll("form[data-confirm]").forEach(form => {
+        form.addEventListener("submit", e => {
+            if (!confirm(form.dataset.confirm)) e.preventDefault();
+        });
+    });
+
     // Recent links, with live click counts from the API.
     const items = load();
     const section = document.getElementById("recent");

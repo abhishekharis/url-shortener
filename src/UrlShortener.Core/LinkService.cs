@@ -11,6 +11,9 @@ public interface ILinkRepository
     Task<LinkTarget?> ResolveAsync(string code, CancellationToken ct = default);
     Task DeactivateAsync(long id, CancellationToken ct = default);
 
+    /// <summary>Deletes links that expired before <paramref name="cutoffUtc"/> (their clicks go with them). Returns how many.</summary>
+    Task<int> DeleteExpiredAsync(DateTime cutoffUtc, CancellationToken ct = default);
+
     /// <summary>Stores click rows and bumps each link's <see cref="Link.ClickCount"/>.</summary>
     Task AddClicksAsync(IReadOnlyList<ClickEvent> clicks, CancellationToken ct = default);
     Task<IReadOnlyList<DayCount>> GetDailyClicksAsync(long linkId, DateTime sinceUtc, CancellationToken ct = default);
@@ -86,6 +89,10 @@ public class LinkService(ILinkRepository repository, TimeProvider clock)
 
     public Task DeactivateAsync(Link link, CancellationToken ct = default) =>
         repository.DeactivateAsync(link.Id, ct);
+
+    /// <summary>Removes links that have been expired for longer than <paramref name="grace"/>.</summary>
+    public Task<int> PurgeExpiredAsync(TimeSpan grace, CancellationToken ct = default) =>
+        repository.DeleteExpiredAsync(clock.GetUtcNow().UtcDateTime - grace, ct);
 
     public async Task<LinkStats> GetStatsAsync(Link link, CancellationToken ct = default)
     {
