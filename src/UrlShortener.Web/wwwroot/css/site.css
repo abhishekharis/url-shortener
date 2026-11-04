@@ -168,6 +168,9 @@ button, .button {
 .bar { width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
 .chart-axis { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: .8rem; }
 
+.referrers li { align-items: baseline; }
+.danger-zone button { margin-top: 12px; }
+
 .danger { background: transparent; color: var(--danger); border-color: var(--danger); }
 .danger:hover { background: var(--danger); color: var(--bg); }
 .danger-zone { border-color: var(--danger); }

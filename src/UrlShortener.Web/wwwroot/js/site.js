@@ -16,13 +16,29 @@
         save([link, ...load().filter(l => l.code !== link.code)].slice(0, MAX));
     }
 
+    // The async Clipboard API only exists on HTTPS/localhost, so fall back to the legacy copy command elsewhere.
+    async function copyText(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch { /* unavailable or denied: try the fallback */ }
+
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.append(area);
+        area.select();
+        try { return document.execCommand("copy"); } catch { return false; } finally { area.remove(); }
+    }
+
     // Copy button.
     document.querySelectorAll("[data-copy]").forEach(btn => {
         btn.addEventListener("click", async () => {
-            try {
-                await navigator.clipboard.writeText(btn.dataset.copy);
+            if (await copyText(btn.dataset.copy)) {
                 btn.textContent = "Copied!";
-            } catch {
+            } else {
                 btn.textContent = "Press Ctrl+C";
                 const link = document.getElementById("short-url");
                 if (link) getSelection().selectAllChildren(link);

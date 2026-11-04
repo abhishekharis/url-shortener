@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
 using Microsoft.Extensions.Caching.Memory;
 using UrlShortener.Core;
 using UrlShortener.Infrastructure;
@@ -33,7 +34,13 @@ if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath
 
 builder.Services.AddRazorPages();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(o => o.SwaggerDoc("v1", new OpenApiInfo
+{
+    Title = "Shorty API",
+    Version = "v1",
+    Description = "Anonymous URL shortener. Creating a link returns a one-time manageToken; send it in the " +
+                  "X-Manage-Token header to read stats or deactivate that link.",
+}));
 
 // Read configuration from the built host (not `builder.Configuration`) so integration tests can override it.
 builder.Services.AddDbContext<AppDbContext>((sp, o) =>
@@ -136,12 +143,21 @@ api.MapPost("/", async (CreateLinkRequest req, HttpContext http, LinkService lin
             token, LinkResponse.ManageUrlFor(link.Code, token, http.Request));
         return Results.Created($"/api/links/{response.Code}", response);
     })
-    .RequireRateLimiting("create");
+    .RequireRateLimiting("create")
+    .WithSummary("Create a short link")
+    .WithDescription("Omit expiryDays for the 30-day default, send 0 for a link that never expires. " +
+                     "The response includes manageToken and manageUrl, which are never shown again.")
+    .Produces<CreatedLinkResponse>(StatusCodes.Status201Created)
+    .Produces(StatusCodes.Status400BadRequest)
+    .Produces(StatusCodes.Status429TooManyRequests);
 
 api.MapGet("/{code}", async (string code, HttpContext http, LinkService links, CancellationToken ct) =>
-    await links.GetAsync(code, ct) is { } link
-        ? Results.Ok(LinkResponse.From(link, http.Request))
-        : Results.NotFound());
+        await links.GetAsync(code, ct) is { } link
+            ? Results.Ok(LinkResponse.From(link, http.Request))
+            : Results.NotFound())
+    .WithSummary("Get public details of a link")
+    .Produces<LinkResponse>()
+    .Produces(StatusCodes.Status404NotFound);
 
 const string ManageTokenHeader = "X-Manage-Token";
 
@@ -153,7 +169,11 @@ api.MapGet("/{code}/stats", async (string code, HttpContext http, LinkService li
 
     var stats = await links.GetStatsAsync(link, ct);
     return Results.Ok(new StatsResponse(link.Code, link.OriginalUrl, link.IsActive, stats.TotalClicks, stats.Daily, stats.TopReferrers));
-});
+})
+.WithSummary("Get click statistics (requires X-Manage-Token)")
+.WithDescription("Total clicks, clicks per day for the last 30 days, and top referrer hosts.")
+.Produces<StatsResponse>()
+.Produces(StatusCodes.Status404NotFound);
 
 api.MapDelete("/{code}", async (string code, HttpContext http, LinkService links, CancellationToken ct) =>
 {
@@ -162,7 +182,11 @@ api.MapDelete("/{code}", async (string code, HttpContext http, LinkService links
 
     await links.DeactivateAsync(link, ct);
     return Results.NoContent();
-});
+})
+.WithSummary("Deactivate a link (requires X-Manage-Token)")
+.WithDescription("The short link stops redirecting. The alias stays reserved.")
+.Produces(StatusCodes.Status204NoContent)
+.Produces(StatusCodes.Status404NotFound);
 
 // Registered last and constrained so it never shadows pages, /api or /swagger.
 app.MapGet("/{code:length(3,32)}", async (
