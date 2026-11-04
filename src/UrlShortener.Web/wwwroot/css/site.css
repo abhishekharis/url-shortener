@@ -144,9 +144,30 @@ button, .button {
 .recent-list .info { min-width: 0; }
 .recent-list .info a { font-weight: 600; text-decoration: none; }
 .recent-list .info .truncate { display: block; color: var(--muted); font-size: .85rem; }
+.recent-list .stats-link { margin-left: auto; font-size: .85rem; }
 .recent-list .clicks { color: var(--muted); font-size: .85rem; white-space: nowrap; }
 
 @media (max-width: 520px) {
     .row { flex-direction: column; }
     .short-row { flex-direction: column; align-items: stretch; }
 }
+
+/* Manage link on the result card */
+.manage { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.manage-title { margin: 0 0 8px; font-weight: 600; font-size: .92rem; }
+.manage .short-row a { font-size: 1rem; }
+
+/* Stats page */
+.stat-row { display: flex; gap: 32px; margin-bottom: 8px; }
+.stat { display: flex; flex-direction: column; }
+.stat-value { font-size: 1.8rem; font-weight: 700; line-height: 1.2; }
+.stat-label { color: var(--muted); font-size: .85rem; }
+
+.chart { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
+.bar-slot { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.bar { width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
+.chart-axis { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: .8rem; }
+
+.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
+.danger:hover { background: var(--danger); color: var(--bg); }
+.danger-zone { border-color: var(--danger); }

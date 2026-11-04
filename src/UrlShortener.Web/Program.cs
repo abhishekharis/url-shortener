@@ -16,6 +16,8 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ILinkRepository, LinkRepository>();
 builder.Services.AddScoped<LinkService>();
+builder.Services.AddSingleton<ClickQueue>();
+builder.Services.AddHostedService<ClickRecorder>();
 
 // Only POSTs (link creation) are limited; page views and redirects are not.
 builder.Services.AddRateLimiter(options =>
@@ -69,7 +71,12 @@ api.MapPost("/", async (CreateLinkRequest req, HttpContext http, LinkService lin
         var result = await links.CreateAsync(req.Url, req.Alias, req.ExpiryDays, http.Request.Host.Host, ct);
         if (!result.Succeeded) return Results.BadRequest(new { error = result.Error });
 
-        var response = LinkResponse.From(result.Link!, http.Request);
+        var link = result.Link!;
+        var token = result.ManageToken!;
+        var response = new CreatedLinkResponse(
+            link.Code, LinkResponse.ShortUrlFor(link.Code, http.Request), link.OriginalUrl,
+            link.CreatedAt, link.ExpiresAt, link.ClickCount,
+            token, LinkResponse.ManageUrlFor(link.Code, token, http.Request));
         return Results.Created($"/api/links/{response.Code}", response);
     })
     .RequireRateLimiting("create");
@@ -79,16 +86,44 @@ api.MapGet("/{code}", async (string code, HttpContext http, LinkService links, C
         ? Results.Ok(LinkResponse.From(link, http.Request))
         : Results.NotFound());
 
+const string ManageTokenHeader = "X-Manage-Token";
+
+// Stats and deletion need the manage token returned at creation. A wrong token looks the same as a missing link.
+api.MapGet("/{code}/stats", async (string code, HttpContext http, LinkService links, CancellationToken ct) =>
+{
+    if (await links.AuthorizeAsync(code, http.Request.Headers[ManageTokenHeader], ct) is not { } link)
+        return Results.NotFound();
+
+    var stats = await links.GetStatsAsync(link, ct);
+    return Results.Ok(new StatsResponse(link.Code, link.OriginalUrl, link.IsActive, stats.TotalClicks, stats.Daily, stats.TopReferrers));
+});
+
+api.MapDelete("/{code}", async (string code, HttpContext http, LinkService links, CancellationToken ct) =>
+{
+    if (await links.AuthorizeAsync(code, http.Request.Headers[ManageTokenHeader], ct) is not { } link)
+        return Results.NotFound();
+
+    await links.DeactivateAsync(link, ct);
+    return Results.NoContent();
+});
+
 // Registered last and constrained so it never shadows pages, /api or /swagger.
-app.MapGet("/{code:length(3,32)}", async (string code, LinkService links, CancellationToken ct) =>
+app.MapGet("/{code:length(3,32)}", async (
+    string code, HttpContext http, LinkService links, ClickQueue clicks, TimeProvider clock,
+    IConfiguration config, CancellationToken ct) =>
 {
     var result = await links.ResolveAsync(code, ct);
-    return result.Status switch
+    switch (result.Status)
     {
-        ResolveStatus.Found => Results.Redirect(result.Url!, permanent: false), // 302 so clicks keep being counted
-        ResolveStatus.Expired => Results.StatusCode(StatusCodes.Status410Gone),
-        _ => Results.NotFound(),
-    };
+        case ResolveStatus.Found:
+            // Recorded off the request path by ClickRecorder; redirect latency doesn't include the insert.
+            clicks.TryEnqueue(ClickEvents.From(result.LinkId, http, clock, config["Clicks:IpHashSalt"] ?? ""));
+            return Results.Redirect(result.Url!, permanent: false); // 302 so every click reaches us
+        case ResolveStatus.Expired:
+            return Results.StatusCode(StatusCodes.Status410Gone);
+        default:
+            return Results.NotFound();
+    }
 }).ExcludeFromDescription();
 
 app.Run();

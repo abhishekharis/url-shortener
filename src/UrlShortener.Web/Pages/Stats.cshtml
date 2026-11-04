@@ -1,0 +1,63 @@
+@page "/stats/{code}"
+@using UrlShortener.Core
+@model StatsModel
+@{
+    ViewData["Title"] = $"Stats for {Model.Link.Code}";
+    var max = Math.Max(1, Model.Stats.Daily.Max(d => d.Clicks));
+}
+
+<section class="hero">
+    <h1>Link stats</h1>
+    <p class="lead"><a href="@Model.ShortUrl">@Model.ShortUrl</a></p>
+</section>
+
+<section class="card">
+    <div class="stat-row">
+        <div class="stat"><span class="stat-value">@Model.Stats.TotalClicks</span><span class="stat-label">total clicks</span></div>
+        <div class="stat"><span class="stat-value">@Model.Status</span><span class="stat-label">status</span></div>
+    </div>
+    <p class="meta">Points to <span class="truncate">@Model.Link.OriginalUrl</span></p>
+    <p class="meta">Created @Model.Link.CreatedAt.ToString("yyyy-MM-dd") UTC &middot; @(Model.Link.ExpiresAt is { } e ? $"expires {e:yyyy-MM-dd} UTC" : "never expires")</p>
+</section>
+
+<section class="card">
+    <h2>Clicks, last @LinkService.StatsDays days</h2>
+    <div class="chart" role="img" aria-label="Clicks per day for the last @LinkService.StatsDays days">
+        @foreach (var day in Model.Stats.Daily)
+        {
+            <div class="bar-slot" title="@day.Day.ToString("yyyy-MM-dd"): @day.Clicks click@(day.Clicks == 1 ? "" : "s")">
+                <div class="bar" style="height:@(day.Clicks == 0 ? 2 : Math.Max(6, day.Clicks * 100 / max))%"></div>
+            </div>
+        }
+    </div>
+    <div class="chart-axis"><span>@Model.Stats.Daily.First().Day.ToString("MMM d")</span><span>@Model.Stats.Daily.Last().Day.ToString("MMM d")</span></div>
+</section>
+
+<section class="card">
+    <h2>Top referrers</h2>
+    @if (Model.Stats.TopReferrers.Count == 0)
+    {
+        <p class="meta">No clicks yet.</p>
+    }
+    else
+    {
+        <ul class="recent-list">
+            @foreach (var r in Model.Stats.TopReferrers)
+            {
+                <li><span>@r.Referrer</span><span class="clicks">@r.Clicks</span></li>
+            }
+        </ul>
+    }
+</section>
+
+@if (Model.Link.IsActive)
+{
+    <section class="card danger-zone">
+        <h2>Deactivate</h2>
+        <p class="meta">Stops this short link from redirecting. This can't be undone and the alias stays reserved.</p>
+        <form method="post" asp-page-handler="Deactivate" asp-route-code="@Model.Link.Code" asp-route-token="@Model.Token"
+              onsubmit="return confirm('Deactivate this link? It will stop redirecting.');">
+            <button type="submit" class="danger">Deactivate link</button>
+        </form>
+    </section>
+}

@@ -50,6 +50,17 @@
             Points to <span class="truncate">@Model.Created.OriginalUrl</span>
             &middot; @(Model.Created.ExpiresAt is { } e ? $"expires {e:yyyy-MM-dd} UTC" : "never expires")
         </p>
+        @if (Model.ManageUrl is not null)
+        {
+            <div class="manage">
+                <p class="manage-title">Private stats &amp; delete link</p>
+                <div class="short-row">
+                    <a href="@Model.ManageUrl">View stats</a>
+                    <button type="button" class="secondary" data-copy="@Model.ManageUrl">Copy</button>
+                </div>
+                <p class="meta">Anyone with this link can see the stats and deactivate the link. It is shown only once, so save it. It's also kept in this browser's recent links.</p>
+            </div>
+        }
     </section>
     <script type="application/json" id="created-link">@Html.Raw(Model.CreatedJson)</script>
 }

@@ -13,7 +13,19 @@ public record LinkResponse(string Code, string ShortUrl, string OriginalUrl, Dat
 
     public static string ShortUrlFor(string code, HttpRequest request) =>
         $"{request.Scheme}://{request.Host}/{code}";
+
+    public static string ManageUrlFor(string code, string token, HttpRequest request) =>
+        $"{request.Scheme}://{request.Host}/stats/{code}?token={token}";
 }
+
+/// <summary>Returned once at creation: the manage token is never retrievable afterwards.</summary>
+public record CreatedLinkResponse(
+    string Code, string ShortUrl, string OriginalUrl, DateTime CreatedAt, DateTime? ExpiresAt, long ClickCount,
+    string ManageToken, string ManageUrl);
+
+public record StatsResponse(
+    string Code, string OriginalUrl, bool IsActive, long TotalClicks,
+    IReadOnlyList<DayCount> Daily, IReadOnlyList<ReferrerCount> TopReferrers);
 
 public static class StartupExtensions
 {

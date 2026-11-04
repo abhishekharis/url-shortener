@@ -38,6 +38,57 @@ public class LinkRepository(AppDbContext db) : ILinkRepository
                 new { code },
                 cancellationToken: ct));
 
-    public Task IncrementClicksAsync(long id, CancellationToken ct = default) =>
-        db.Links.Where(l => l.Id == id).ExecuteUpdateAsync(s => s.SetProperty(l => l.ClickCount, l => l.ClickCount + 1), ct);
+    public Task DeactivateAsync(long id, CancellationToken ct = default) =>
+        db.Links.Where(l => l.Id == id).ExecuteUpdateAsync(s => s.SetProperty(l => l.IsActive, false), ct);
+
+    public async Task AddClicksAsync(IReadOnlyList<ClickEvent> clicks, CancellationToken ct = default)
+    {
+        if (clicks.Count == 0) return;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        db.Clicks.AddRange(clicks.Select(c => new Click
+        {
+            LinkId = c.LinkId,
+            ClickedAt = c.ClickedAt,
+            Referrer = c.Referrer,
+            UserAgent = c.UserAgent,
+            IpHash = c.IpHash,
+        }));
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        foreach (var group in clicks.GroupBy(c => c.LinkId))
+        {
+            var count = group.Count();
+            await db.Links.Where(l => l.Id == group.Key)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.ClickCount, l => l.ClickCount + count), ct);
+        }
+
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<DayCount>> GetDailyClicksAsync(long linkId, DateTime sinceUtc, CancellationToken ct = default)
+    {
+        var rows = await db.Clicks.AsNoTracking()
+            .Where(c => c.LinkId == linkId && c.ClickedAt >= sinceUtc)
+            .GroupBy(c => c.ClickedAt.Date)
+            .Select(g => new { Day = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        return rows.Select(r => new DayCount(DateOnly.FromDateTime(r.Day), r.Count)).ToList();
+    }
+
+    public async Task<IReadOnlyList<ReferrerCount>> GetTopReferrersAsync(long linkId, int take, CancellationToken ct = default)
+    {
+        var rows = await db.Clicks.AsNoTracking()
+            .Where(c => c.LinkId == linkId)
+            .GroupBy(c => c.Referrer)
+            .Select(g => new { Referrer = g.Key, Count = g.Count() })
+            .OrderByDescending(r => r.Count)
+            .Take(take)
+            .ToListAsync(ct);
+
+        return rows.Select(r => new ReferrerCount(r.Referrer ?? "Direct / unknown", r.Count)).ToList();
+    }
 }

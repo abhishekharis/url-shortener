@@ -115,7 +115,7 @@ public class LinkServiceTests
     }
 
     [Fact]
-    public async Task Resolve_ReturnsUrlAndCountsClick()
+    public async Task Resolve_ReturnsUrlAndLinkId()
     {
         var created = await _service.CreateAsync("https://example.com/x", "go-x", null, "short.test");
 
@@ -123,7 +123,7 @@ public class LinkServiceTests
 
         Assert.Equal(ResolveStatus.Found, result.Status);
         Assert.Equal("https://example.com/x", result.Url);
-        Assert.Equal(1, _repo.Links.Single(l => l.Id == created.Link!.Id).ClickCount);
+        Assert.Equal(created.Link!.Id, result.LinkId);
     }
 
     [Fact]
@@ -136,19 +136,16 @@ public class LinkServiceTests
     }
 
     [Fact]
-    public async Task Resolve_ReturnsNotFoundForInactiveLink()
+    public async Task Resolve_ReturnsNotFoundForDeactivatedLink()
     {
-        await _service.CreateAsync("https://example.com", "inactive", null, "short.test");
-        _repo.Links.Single().IsActive = false;
+        var created = await _service.CreateAsync("https://example.com", "inactive", null, "short.test");
+        await _service.DeactivateAsync(created.Link!);
 
-        var result = await _service.ResolveAsync("inactive");
-
-        Assert.Equal(ResolveStatus.NotFound, result.Status);
-        Assert.Equal(0, _repo.Links.Single().ClickCount);
+        Assert.Equal(ResolveStatus.NotFound, (await _service.ResolveAsync("inactive")).Status);
     }
 
     [Fact]
-    public async Task Resolve_ReturnsExpiredOnceExpiryPassesAndDoesNotCountClick()
+    public async Task Resolve_ReturnsExpiredOnceExpiryPasses()
     {
         await _service.CreateAsync("https://example.com", "short-lived", 1, "short.test");
 
@@ -159,7 +156,81 @@ public class LinkServiceTests
 
         Assert.Equal(ResolveStatus.Expired, result.Status);
         Assert.Null(result.Url);
-        Assert.Equal(1, _repo.Links.Single().ClickCount);
+    }
+
+    [Fact]
+    public async Task Create_ReturnsManageTokenAndStoresOnlyItsHash()
+    {
+        var result = await _service.CreateAsync("https://example.com", null, null, "short.test");
+
+        Assert.False(string.IsNullOrEmpty(result.ManageToken));
+        Assert.NotEqual(result.ManageToken, result.Link!.ManageTokenHash);
+        Assert.Equal(ManageToken.Hash(result.ManageToken!), result.Link.ManageTokenHash);
+    }
+
+    [Fact]
+    public async Task Create_IssuesDifferentTokensPerLink()
+    {
+        var a = await _service.CreateAsync("https://example.com/a", null, null, "short.test");
+        var b = await _service.CreateAsync("https://example.com/b", null, null, "short.test");
+
+        Assert.NotEqual(a.ManageToken, b.ManageToken);
+    }
+
+    [Fact]
+    public async Task Authorize_AcceptsOnlyTheCorrectToken()
+    {
+        var a = await _service.CreateAsync("https://example.com/a", "link-a", null, "short.test");
+        var b = await _service.CreateAsync("https://example.com/b", "link-b", null, "short.test");
+
+        Assert.NotNull(await _service.AuthorizeAsync("link-a", a.ManageToken));
+        Assert.Null(await _service.AuthorizeAsync("link-a", b.ManageToken)); // another link's token
+        Assert.Null(await _service.AuthorizeAsync("link-a", "wrong"));
+        Assert.Null(await _service.AuthorizeAsync("link-a", null));
+        Assert.Null(await _service.AuthorizeAsync("link-a", ""));
+        Assert.Null(await _service.AuthorizeAsync("missing", a.ManageToken));
+    }
+
+    [Fact]
+    public async Task Authorize_RejectsLinksCreatedWithoutAToken()
+    {
+        await _service.CreateAsync("https://example.com", "legacy", null, "short.test");
+        _repo.Links.Single().ManageTokenHash = null;
+
+        Assert.Null(await _service.AuthorizeAsync("legacy", ""));
+        Assert.Null(await _service.AuthorizeAsync("legacy", "anything"));
+    }
+
+    [Fact]
+    public async Task Stats_ReturnsThirtyContiguousDaysWithZeroFill()
+    {
+        var created = await _service.CreateAsync("https://example.com", "stat-link", null, "short.test");
+        var today = DateOnly.FromDateTime(Now.UtcDateTime);
+        _repo.Clicks.Add(new ClickEvent(created.Link!.Id, Now.UtcDateTime, "news.example", null, null));
+        _repo.Clicks.Add(new ClickEvent(created.Link.Id, Now.UtcDateTime, "news.example", null, null));
+        _repo.Clicks.Add(new ClickEvent(created.Link.Id, Now.UtcDateTime.AddDays(-3), null, null, null));
+        _repo.Clicks.Add(new ClickEvent(created.Link.Id, Now.UtcDateTime.AddDays(-45), null, null, null)); // outside window
+
+        var stats = await _service.GetStatsAsync(created.Link);
+
+        Assert.Equal(LinkService.StatsDays, stats.Daily.Count);
+        Assert.Equal(today, stats.Daily[^1].Day);
+        Assert.Equal(today.AddDays(-29), stats.Daily[0].Day);
+        Assert.Equal(2, stats.Daily[^1].Clicks);
+        Assert.Equal(1, stats.Daily.Single(d => d.Day == today.AddDays(-3)).Clicks);
+        Assert.Equal(3, stats.Daily.Sum(d => d.Clicks));
+        Assert.Equal("news.example", stats.TopReferrers[0].Referrer);
+    }
+
+    [Fact]
+    public async Task Stats_TotalComesFromLinkClickCount()
+    {
+        var created = await _service.CreateAsync("https://example.com", "total", null, "short.test");
+        await _repo.AddClicksAsync([new ClickEvent(created.Link!.Id, Now.UtcDateTime, null, null, null)]);
+
+        var stats = await _service.GetStatsAsync(_repo.Links.Single());
+
+        Assert.Equal(1, stats.TotalClicks);
     }
 
     [Fact]
@@ -206,9 +277,34 @@ internal sealed class FakeLinkRepository : ILinkRepository
             ? new LinkTarget(l.Id, l.OriginalUrl, l.ExpiresAt, l.IsActive)
             : null);
 
-    public Task IncrementClicksAsync(long id, CancellationToken ct = default)
+    public Task DeactivateAsync(long id, CancellationToken ct = default)
     {
-        Links.Single(l => l.Id == id).ClickCount++;
+        Links.Single(l => l.Id == id).IsActive = false;
         return Task.CompletedTask;
     }
+
+    public List<ClickEvent> Clicks { get; } = [];
+
+    public Task AddClicksAsync(IReadOnlyList<ClickEvent> clicks, CancellationToken ct = default)
+    {
+        Clicks.AddRange(clicks);
+        foreach (var c in clicks) Links.Single(l => l.Id == c.LinkId).ClickCount++;
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<DayCount>> GetDailyClicksAsync(long linkId, DateTime sinceUtc, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DayCount>>(Clicks
+            .Where(c => c.LinkId == linkId && c.ClickedAt >= sinceUtc)
+            .GroupBy(c => DateOnly.FromDateTime(c.ClickedAt))
+            .Select(g => new DayCount(g.Key, g.Count()))
+            .ToList());
+
+    public Task<IReadOnlyList<ReferrerCount>> GetTopReferrersAsync(long linkId, int take, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<ReferrerCount>>(Clicks
+            .Where(c => c.LinkId == linkId)
+            .GroupBy(c => c.Referrer ?? "Direct / unknown")
+            .Select(g => new ReferrerCount(g.Key, g.Count()))
+            .OrderByDescending(r => r.Clicks)
+            .Take(take)
+            .ToList());
 }

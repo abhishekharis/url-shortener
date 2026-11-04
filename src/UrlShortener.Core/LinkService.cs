@@ -9,20 +9,28 @@ public interface ILinkRepository
     Task UpdateCodeAsync(long id, string code, CancellationToken ct = default);
     Task<Link?> GetByCodeAsync(string code, CancellationToken ct = default);
     Task<LinkTarget?> ResolveAsync(string code, CancellationToken ct = default);
-    Task IncrementClicksAsync(long id, CancellationToken ct = default);
+    Task DeactivateAsync(long id, CancellationToken ct = default);
+
+    /// <summary>Stores click rows and bumps each link's <see cref="Link.ClickCount"/>.</summary>
+    Task AddClicksAsync(IReadOnlyList<ClickEvent> clicks, CancellationToken ct = default);
+    Task<IReadOnlyList<DayCount>> GetDailyClicksAsync(long linkId, DateTime sinceUtc, CancellationToken ct = default);
+    Task<IReadOnlyList<ReferrerCount>> GetTopReferrersAsync(long linkId, int take, CancellationToken ct = default);
 }
 
-public record CreateLinkResult(Link? Link, string? Error)
+public record CreateLinkResult(Link? Link, string? Error, string? ManageToken = null)
 {
     public bool Succeeded => Link is not null;
 }
 
 public enum ResolveStatus { Found, NotFound, Expired }
 
-public record ResolveResult(ResolveStatus Status, string? Url = null);
+public record ResolveResult(ResolveStatus Status, string? Url = null, long LinkId = 0);
 
 public class LinkService(ILinkRepository repository, TimeProvider clock)
 {
+    public const int StatsDays = 30;
+    public const int TopReferrerCount = 5;
+
     // 62^5 keeps generated codes at 6+ characters.
     private const long CodeOffset = 916_132_832;
 
@@ -36,6 +44,7 @@ public class LinkService(ILinkRepository repository, TimeProvider clock)
         if (alias is not null && !UrlValidator.TryValidateAlias(alias, out error))
             return new(null, error);
 
+        var token = ManageToken.Generate();
         var now = clock.GetUtcNow().UtcDateTime;
         var link = new Link
         {
@@ -44,6 +53,7 @@ public class LinkService(ILinkRepository repository, TimeProvider clock)
             OriginalUrl = uri!.AbsoluteUri,
             CreatedAt = now,
             ExpiresAt = expiryDays is > 0 ? now.AddDays(expiryDays.Value) : null,
+            ManageTokenHash = ManageToken.Hash(token),
         };
 
         try
@@ -61,19 +71,47 @@ public class LinkService(ILinkRepository repository, TimeProvider clock)
             await repository.UpdateCodeAsync(link.Id, link.Code, ct);
         }
 
-        return new(link, null);
+        return new(link, null, token);
     }
 
     public Task<Link?> GetAsync(string code, CancellationToken ct = default) =>
         repository.GetByCodeAsync(code, ct);
 
+    /// <summary>Returns the link only if <paramref name="token"/> is its manage token; callers should treat null as "not found".</summary>
+    public async Task<Link?> AuthorizeAsync(string code, string? token, CancellationToken ct = default)
+    {
+        var link = await repository.GetByCodeAsync(code, ct);
+        return link is not null && ManageToken.Verify(token, link.ManageTokenHash) ? link : null;
+    }
+
+    public Task DeactivateAsync(Link link, CancellationToken ct = default) =>
+        repository.DeactivateAsync(link.Id, ct);
+
+    public async Task<LinkStats> GetStatsAsync(Link link, CancellationToken ct = default)
+    {
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var first = today.AddDays(-(StatsDays - 1));
+
+        var counts = (await repository.GetDailyClicksAsync(link.Id, first.ToDateTime(TimeOnly.MinValue), ct))
+            .ToDictionary(d => d.Day, d => d.Clicks);
+
+        // Fill days without clicks so the chart has a continuous axis.
+        var daily = Enumerable.Range(0, StatsDays)
+            .Select(i => first.AddDays(i))
+            .Select(day => new DayCount(day, counts.GetValueOrDefault(day)))
+            .ToList();
+
+        var referrers = await repository.GetTopReferrersAsync(link.Id, TopReferrerCount, ct);
+        return new LinkStats(link.ClickCount, daily, referrers);
+    }
+
+    /// <summary>Looks up the redirect target. Recording the click is the caller's job so it can happen off the request path.</summary>
     public async Task<ResolveResult> ResolveAsync(string code, CancellationToken ct = default)
     {
         var target = await repository.ResolveAsync(code, ct);
         if (target is null || !target.IsActive) return new(ResolveStatus.NotFound);
         if (target.ExpiresAt is { } exp && exp <= clock.GetUtcNow().UtcDateTime) return new(ResolveStatus.Expired);
 
-        await repository.IncrementClicksAsync(target.Id, ct);
-        return new(ResolveStatus.Found, target.OriginalUrl);
+        return new(ResolveStatus.Found, target.OriginalUrl, target.Id);
     }
 }

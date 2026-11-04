@@ -8,6 +8,7 @@ namespace UrlShortener.Infrastructure;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<Link> Links => Set<Link>();
+    public DbSet<Click> Clicks => Set<Click>();
 
     // SQL Server returns datetime2 as Kind=Unspecified; mark everything as UTC so it serializes with a 'Z'.
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
@@ -28,7 +29,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.Property(l => l.Code).HasMaxLength(32).IsRequired();
             e.Property(l => l.OriginalUrl).HasMaxLength(UrlValidator.MaxUrlLength).IsRequired();
+            e.Property(l => l.ManageTokenHash).HasMaxLength(64);
             e.HasIndex(l => l.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<Click>(e =>
+        {
+            e.Property(c => c.Referrer).HasMaxLength(255);
+            e.Property(c => c.UserAgent).HasMaxLength(300);
+            e.Property(c => c.IpHash).HasMaxLength(64);
+            e.HasOne<Link>().WithMany().HasForeignKey(c => c.LinkId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(c => new { c.LinkId, c.ClickedAt });
         });
     }
 }

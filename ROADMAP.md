@@ -9,8 +9,8 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 | 1. Scaffold | Done | Solution, packages, SQL Server compose, Dockerfile |
 | 2. Core | Done | Base62, create, redirect, plus 73 xUnit tests (Base62, validation, LinkService) |
 | 3. Razor UI | Done | Create form, result + copy, recent links, 404/410/429 pages, post/redirect/get |
-| 4. Tracking and stats | Not started | |
-| 5. Hardening | Partly done | Validation, reserved aliases, rate limiting already in |
+| 4. Tracking and stats | Done | Clicks table, async recorder, manage token, /stats page, stats + delete API (86 unit tests) |
+| 5. Hardening | Partly done | Validation, reserved aliases, rate limiting already in; caching, cleanup job, health check, logging still to do |
 | 6. Integration tests | Not started | |
 | 7. Azure + CI/CD | Not started | |
 | 8. Polish | Not started | |
@@ -19,13 +19,11 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 
 ### A. Milestone 2 unit tests: DONE (73 tests in tests/UrlShortener.UnitTests)
 
-### B. Milestone 4: click tracking and private stats (~2-3 hrs)
-- [ ] `Clicks` table: `Id`, `LinkId` (FK, indexed), `ClickedAt`, `Referrer`, `UserAgent`, `IpHash`. Add an EF migration.
-- [ ] Record clicks asynchronously: `Channel<ClickEvent>` + `BackgroundService`, so redirects don't wait on the insert. Keep `Links.ClickCount` updated (batched).
-- [ ] Manage token: generate a random token on create, store only its hash (`Links.ManageTokenHash`), return it once.
-- [ ] `/stats/{code}?token=...` page: total clicks, clicks per day, top referrers, a delete/deactivate button.
-- [ ] `DELETE /api/links/{code}` requiring the token (header or query).
-- [ ] After creating a link, show the private manage URL on the result card and save it in the recent-links list (localStorage).
+### B. Milestone 4: click tracking and private stats: DONE
+- `Clicks` table, `Channel`-based queue + `ClickRecorder` background service (batched inserts, drains on shutdown).
+- Manage token: random, only the SHA-256 hash is stored, shown once after creation (TempData) and saved in the browser's recent links.
+- `/stats/{code}?token=...` page (totals, 30-day chart, top referrers, deactivate); `GET /api/links/{code}/stats` and `DELETE /api/links/{code}` with the `X-Manage-Token` header. A wrong token returns 404, same as a missing link.
+- Privacy: only the referrer host is stored, the IP is salted+hashed (`Clicks:IpHashSalt`, **override in production**).
 
 ### C. Milestone 5: hardening (~2 hrs)
 - [ ] Default API expiry to 30 days to match the form (currently the API defaults to "never").
@@ -53,6 +51,11 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 - [ ] First git commit(s) and a remote repo.
 
 ## Known gaps / small things to remember
+- Set a real `Clicks__IpHashSalt` (App Service setting) before deploying; the dev default is in appsettings.json.
+- ASP.NET Core data-protection keys (used by TempData/antiforgery) are in-memory in the container; on Azure with more than one instance, persist them (blob storage / Key Vault) or the one-time manage link and form tokens can fail across instances.
+- The manage token travels in the URL query string for the stats page, so it can appear in browser history and server logs; fine for a demo, mention in the README.
+- Public `GET /api/links/{code}` exposes the click count to anyone who knows the code.
+- Deactivated links keep their alias reserved.
 - Nothing is committed to git yet.
 - Generated codes are sequential (`100001`, `100002`, ...), so links are enumerable. Fine for a demo; mention it, or shuffle the ID before encoding.
 - No .NET SDK on the dev Mac; all `dotnet` commands ran through the `mcr.microsoft.com/dotnet/sdk:10.0` Docker image. `brew install --cask dotnet-sdk` would let you run `dotnet test` directly.

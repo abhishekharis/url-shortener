@@ -57,7 +57,15 @@
         clicks.className = "clicks";
         clicks.textContent = "…";
 
-        li.append(info, clicks);
+        if (item.manageUrl) {
+            const stats = document.createElement("a");
+            stats.href = item.manageUrl;
+            stats.textContent = "Stats";
+            stats.className = "stats-link";
+            li.append(info, stats, clicks);
+        } else {
+            li.append(info, clicks);
+        }
         list.append(li);
 
         fetch(`/api/links/${encodeURIComponent(item.code)}`)

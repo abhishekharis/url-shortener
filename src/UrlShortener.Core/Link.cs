@@ -9,6 +9,9 @@ public class Link
     public DateTime? ExpiresAt { get; set; }
     public bool IsActive { get; set; } = true;
     public long ClickCount { get; set; }
+
+    /// <summary>SHA-256 of the manage token. Null for links created before tokens existed.</summary>
+    public string? ManageTokenHash { get; set; }
 }
 
 /// <summary>Minimal projection used by the hot redirect path.</summary>
