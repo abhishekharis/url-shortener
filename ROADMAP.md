@@ -13,7 +13,7 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 | 5. Hardening | Done | Validation, rate limits (create + redirect), 60s redirect cache, expiry cleanup job, /health, JSON logs, security headers + CSP, case-sensitive codes (93 unit tests) |
 | 6. Integration tests | Done | 44 tests: API, pages, stats/manage, health, headers, rate limit; real SQL Server via Testcontainers |
 | 7. Azure + CI/CD | Written, **not yet deployed** | Bicep, GitHub Actions (CI + OIDC deploy), App Insights, persistent keys; needs your Azure subscription to provision (docs/DEPLOYMENT.md) |
-| 8. Polish | Not started | |
+| 8. Polish | Done (except live demo link) | README with diagram, screenshots and design decisions; Swagger docs; UI nits fixed |
 
 ## Next up (suggested order)
 
@@ -53,10 +53,21 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 - [ ] After the first deploy: watch Application Insights for errors, and confirm the live URL works end to end.
 - [ ] Optional: switch SQL auth to a managed identity; custom short domain.
 
-### F. Milestone 8: polish (~1-2 hrs)
-- [ ] README: architecture diagram, live demo link, screenshots (home, result, stats, Swagger).
-- [ ] "Design decisions" section: 302 vs 301, async click tracking, Dapper on the hot path, anonymous + manage token instead of accounts, Base62 from the identity (sequential and guessable; mention the tradeoff).
-- [ ] First git commit(s) and a remote repo.
+### F. Milestone 8: polish: DONE (live demo link pending the Azure deployment)
+- [x] README: overview, screenshots (captured with headless Chromium and reviewed: light, dark, mobile, errors, Swagger), Mermaid architecture diagram (renders), design decisions, API reference, configuration table, test and deploy instructions.
+- [x] UI fixes found while reviewing screenshots: referrer count alignment, Deactivate button spacing, copy button now falls back to `execCommand` on plain HTTP.
+- [x] Swagger: proper title/description, endpoint summaries and documented responses.
+- [x] Git history pushed to GitHub with CI badge.
+- [ ] Add the live demo URL (and a live screenshot) to the README after the first Azure deployment.
+- [ ] Optional: make the repository public once you're happy with it (it is private now).
+
+## Ideas if you keep going
+
+- QR code for each short link; link editing; a "my links" view backed by the manage token.
+- Click deduplication / bot filtering and a country breakdown (GeoIP).
+- Microsoft Entra (managed identity) authentication to Azure SQL instead of a password.
+- Playwright end-to-end test of the form and stats page in CI.
+- Output caching or a CDN in front of the redirect for very high traffic; Redis if you scale beyond one instance.
 
 ## Known gaps / small things to remember
 - Set a real `Clicks__IpHashSalt` (App Service setting) before deploying; the dev default is in appsettings.json.
