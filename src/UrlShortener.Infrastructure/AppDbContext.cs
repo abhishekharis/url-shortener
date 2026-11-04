@@ -27,7 +27,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     {
         modelBuilder.Entity<Link>(e =>
         {
-            e.Property(l => l.Code).HasMaxLength(32).IsRequired();
+            // Base62 codes are case-sensitive ("A" != "a"); the default SQL Server collation would make them collide.
+            e.Property(l => l.Code).HasMaxLength(32).IsRequired().UseCollation("Latin1_General_100_CS_AS");
             e.Property(l => l.OriginalUrl).HasMaxLength(UrlValidator.MaxUrlLength).IsRequired();
             e.Property(l => l.ManageTokenHash).HasMaxLength(64);
             e.HasIndex(l => l.Code).IsUnique();

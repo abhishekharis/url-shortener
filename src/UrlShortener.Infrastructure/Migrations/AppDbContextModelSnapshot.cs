@@ -69,7 +69,8 @@ namespace UrlShortener.Infrastructure.Migrations
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
+                        .HasColumnType("nvarchar(32)")
+                        .UseCollation("Latin1_General_100_CS_AS");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
