@@ -12,7 +12,7 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 | 4. Tracking and stats | Done | Clicks table, async recorder, manage token, /stats page, stats + delete API (86 unit tests) |
 | 5. Hardening | Done | Validation, rate limits (create + redirect), 60s redirect cache, expiry cleanup job, /health, JSON logs, security headers + CSP, case-sensitive codes (93 unit tests) |
 | 6. Integration tests | Done | 44 tests: API, pages, stats/manage, health, headers, rate limit; real SQL Server via Testcontainers |
-| 7. Azure + CI/CD | Not started | |
+| 7. Azure + CI/CD | Written, **not yet deployed** | Bicep, GitHub Actions (CI + OIDC deploy), App Insights, persistent keys; needs your Azure subscription to provision (docs/DEPLOYMENT.md) |
 | 8. Polish | Not started | |
 
 ## Next up (suggested order)
@@ -43,11 +43,15 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 - Config (connection string, `RateLimits:CreatePerMinute`/`RedirectPerMinute`) is now read from the built host so tests can override it.
 - Not done: Playwright browser test of the form (optional); a CI workflow that runs these (milestone 7).
 
-### E. Milestone 7: Azure + CI/CD (~3 hrs)
-- [ ] Provision: resource group, App Service (Linux, B1 or F1), Azure SQL (serverless or free offer), Application Insights. Prefer a Bicep file in `infra/`.
-- [ ] Connection string in App Service settings (or Key Vault).
-- [ ] GitHub Actions: restore -> build -> unit tests -> integration tests -> publish -> deploy (`azure/webapps-deploy`) using OIDC, not stored secrets.
-- [ ] Note in the README that serverless Azure SQL auto-pauses, so the first request after idle is slow.
+### E. Milestone 7: Azure + CI/CD: WRITTEN, waiting for you to provision
+- [x] `infra/main.bicep` (+ `main.bicepparam`): App Service (Linux, .NET 10), serverless Azure SQL, Application Insights + Log Analytics. Compiles with `az bicep build`.
+- [x] `.github/workflows/ci.yml`: build, unit + integration tests (Testcontainers on the runner), Docker build, Bicep validation, then OIDC deploy and a `/health` smoke test. The deploy job is skipped until `AZURE_WEBAPP_NAME` is set. Passes `actionlint`.
+- [x] App: Azure Monitor/Application Insights when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set; data-protection keys persisted via `DataProtection:KeysPath` (verified: keys survive a restart in a Production-mode container).
+- [x] `docs/DEPLOYMENT.md`: provisioning, OIDC federated credential, GitHub variables, operating notes.
+- [x] `.github/dependabot.yml` for NuGet, Actions and Docker.
+- [ ] **You:** run the steps in `docs/DEPLOYMENT.md` (needs `az login`), then check the first workflow run.
+- [ ] After the first deploy: watch Application Insights for errors, and confirm the live URL works end to end.
+- [ ] Optional: switch SQL auth to a managed identity; custom short domain.
 
 ### F. Milestone 8: polish (~1-2 hrs)
 - [ ] README: architecture diagram, live demo link, screenshots (home, result, stats, Swagger).
@@ -56,7 +60,7 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 
 ## Known gaps / small things to remember
 - Set a real `Clicks__IpHashSalt` (App Service setting) before deploying; the dev default is in appsettings.json.
-- ASP.NET Core data-protection keys (used by TempData/antiforgery) are in-memory in the container; on Azure with more than one instance, persist them (blob storage / Key Vault) or the one-time manage link and form tokens can fail across instances.
+- Data-protection keys are persisted to `/home` on App Service (single instance). With more than one instance they'd need shared storage (blob storage / Key Vault) or the one-time manage link and form tokens can fail across instances.
 - The manage token travels in the URL query string for the stats page, so it can appear in browser history and server logs; fine for a demo, mention in the README.
 - Public `GET /api/links/{code}` exposes the click count to anyone who knows the code.
 - Deactivated links keep their alias reserved.

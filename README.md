@@ -42,6 +42,11 @@ docker run --rm -v "$PWD":/work -w /work \
   -e HOME=/tmp mcr.microsoft.com/dotnet/sdk:10.0 dotnet test
 ```
 
+## Deploying
+
+Infrastructure is defined in `infra/main.bicep` and the pipeline in `.github/workflows/ci.yml`.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the step-by-step Azure setup.
+
 ## Status
 
 See [ROADMAP.md](ROADMAP.md) for the detailed task list.
@@ -52,5 +57,5 @@ See [ROADMAP.md](ROADMAP.md) for the detailed task list.
 - [x] Milestone 4: click tracking and stats
 - [x] Milestone 5: hardening
 - [x] Milestone 6: integration tests
-- [ ] Milestone 7: Azure + CI/CD
+- [~] Milestone 7: Azure + CI/CD (written, not yet provisioned)
 - [ ] Milestone 8: polish
