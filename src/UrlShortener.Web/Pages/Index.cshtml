@@ -1,0 +1,61 @@
+﻿@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Shorty - URL shortener";
+}
+
+<section class="hero">
+    <h1>Shorten a link.</h1>
+    <p class="lead">Paste a long URL, get a short one. No account needed.</p>
+</section>
+
+<form method="post" class="card create-form" novalidate>
+    <label for="url">Long URL</label>
+    <input id="url" name="Url" type="url" value="@Model.Url" placeholder="https://example.com/some/very/long/path" required autofocus />
+
+    <div class="row">
+        <div class="field">
+            <label for="alias">Custom alias <span class="optional">(optional)</span></label>
+            <input id="alias" name="Alias" value="@Model.Alias" placeholder="my-link" maxlength="32" autocomplete="off" />
+        </div>
+        <div class="field">
+            <label for="expiry">Expires</label>
+            <select id="expiry" name="ExpiryDays">
+                @foreach (var (days, label) in IndexModel.ExpiryOptions)
+                {
+                    <option value="@days" selected="@(Model.ExpiryDays == days)">@label</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    @if (Model.Error is not null)
+    {
+        <p class="error" role="alert">@Model.Error</p>
+    }
+
+    <button type="submit" class="primary">Shorten</button>
+    @Html.AntiForgeryToken()
+</form>
+
+@if (Model.Created is not null)
+{
+    <section class="card result" aria-live="polite">
+        <h2>Your short link</h2>
+        <div class="short-row">
+            <a id="short-url" href="@Model.ShortUrl" target="_blank" rel="noopener">@Model.ShortUrl</a>
+            <button type="button" class="secondary" data-copy="@Model.ShortUrl">Copy</button>
+        </div>
+        <p class="meta">
+            Points to <span class="truncate">@Model.Created.OriginalUrl</span>
+            &middot; @(Model.Created.ExpiresAt is { } e ? $"expires {e:yyyy-MM-dd} UTC" : "never expires")
+        </p>
+    </section>
+    <script type="application/json" id="created-link">@Html.Raw(Model.CreatedJson)</script>
+}
+
+<section class="card" id="recent" hidden>
+    <h2>Your recent links</h2>
+    <p class="meta">Saved in this browser only.</p>
+    <ul id="recent-list" class="recent-list"></ul>
+</section>

@@ -1,0 +1,12 @@
+@page "/status/{code:int}"
+@model StatusModel
+@{
+    ViewData["Title"] = Model.Heading;
+}
+
+<section class="hero">
+    <p class="status-code">@Model.Code</p>
+    <h1>@Model.Heading</h1>
+    <p class="lead">@Model.Message</p>
+    <a class="button primary" href="/">Create a short link</a>
+</section>

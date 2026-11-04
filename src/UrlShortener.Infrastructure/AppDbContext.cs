@@ -1,0 +1,43 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using UrlShortener.Core;
+
+namespace UrlShortener.Infrastructure;
+
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+{
+    public DbSet<Link> Links => Set<Link>();
+
+    // SQL Server returns datetime2 as Kind=Unspecified; mark everything as UTC so it serializes with a 'Z'.
+    protected override void ConfigureConventions(ModelConfigurationBuilder builder)
+    {
+        builder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+        builder.Properties<DateTime?>().HaveConversion<NullableUtcDateTimeConverter>();
+    }
+
+    private class UtcDateTimeConverter() : ValueConverter<DateTime, DateTime>(
+        v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
+    private class NullableUtcDateTimeConverter() : ValueConverter<DateTime?, DateTime?>(
+        v => v, v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : v);
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Link>(e =>
+        {
+            e.Property(l => l.Code).HasMaxLength(32).IsRequired();
+            e.Property(l => l.OriginalUrl).HasMaxLength(UrlValidator.MaxUrlLength).IsRequired();
+            e.HasIndex(l => l.Code).IsUnique();
+        });
+    }
+}
+
+/// <summary>Lets `dotnet ef` create migrations without booting the web host.</summary>
+public class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
+{
+    public AppDbContext CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlServer("Server=localhost;Database=UrlShortener;User Id=sa;Password=unused;TrustServerCertificate=True")
+            .Options);
+}

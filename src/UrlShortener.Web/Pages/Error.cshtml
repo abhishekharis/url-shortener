@@ -1,0 +1,16 @@
+﻿@page
+@model ErrorModel
+@{
+    ViewData["Title"] = "Error";
+}
+
+<section class="hero">
+    <p class="status-code">500</p>
+    <h1>Something went wrong</h1>
+    <p class="lead">An unexpected error occurred. Please try again.</p>
+    @if (Model.ShowRequestId)
+    {
+        <p class="meta">Request ID: <code>@Model.RequestId</code></p>
+    }
+    <a class="button primary" href="/">Back home</a>
+</section>

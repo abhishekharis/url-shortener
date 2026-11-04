@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/UrlShortener.Core/UrlShortener.Core.csproj" />
+    <Project Path="src/UrlShortener.Infrastructure/UrlShortener.Infrastructure.csproj" />
+    <Project Path="src/UrlShortener.Web/UrlShortener.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/UrlShortener.IntegrationTests/UrlShortener.IntegrationTests.csproj" />
+    <Project Path="tests/UrlShortener.UnitTests/UrlShortener.UnitTests.csproj" />
+  </Folder>
+</Solution>
