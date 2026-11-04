@@ -27,6 +27,21 @@ Migrations are applied automatically on startup.
 With the .NET 10 SDK installed you can also run `docker compose up -d sqlserver` and then
 `dotnet run --project src/UrlShortener.Web`.
 
+## Tests
+
+- **Unit tests** (`tests/UrlShortener.UnitTests`): no dependencies.
+- **Integration tests** (`tests/UrlShortener.IntegrationTests`): boot the real app with `WebApplicationFactory` against a
+  throwaway SQL Server started by Testcontainers, so Docker must be running.
+
+With the .NET 10 SDK installed: `dotnet test`. Without it, run the SDK in Docker (Docker Desktop on macOS):
+
+```bash
+docker run --rm -v "$PWD":/work -w /work \
+  -v /var/run/docker.sock:/var/run/docker.sock --group-add 0 \
+  -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal -e TESTCONTAINERS_RYUK_DISABLED=true \
+  -e HOME=/tmp mcr.microsoft.com/dotnet/sdk:10.0 dotnet test
+```
+
 ## Status
 
 See [ROADMAP.md](ROADMAP.md) for the detailed task list.
@@ -36,6 +51,6 @@ See [ROADMAP.md](ROADMAP.md) for the detailed task list.
 - [x] Milestone 3: Razor UI
 - [x] Milestone 4: click tracking and stats
 - [x] Milestone 5: hardening
-- [ ] Milestone 6: integration tests
+- [x] Milestone 6: integration tests
 - [ ] Milestone 7: Azure + CI/CD
 - [ ] Milestone 8: polish

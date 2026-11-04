@@ -11,7 +11,7 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 | 3. Razor UI | Done | Create form, result + copy, recent links, 404/410/429 pages, post/redirect/get |
 | 4. Tracking and stats | Done | Clicks table, async recorder, manage token, /stats page, stats + delete API (86 unit tests) |
 | 5. Hardening | Done | Validation, rate limits (create + redirect), 60s redirect cache, expiry cleanup job, /health, JSON logs, security headers + CSP, case-sensitive codes (93 unit tests) |
-| 6. Integration tests | Not started | |
+| 6. Integration tests | Done | 44 tests: API, pages, stats/manage, health, headers, rate limit; real SQL Server via Testcontainers |
 | 7. Azure + CI/CD | Not started | |
 | 8. Polish | Not started | |
 
@@ -36,10 +36,12 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 - **Bug fixed:** `Links.Code` now uses a case-sensitive collation. Before, generated codes that differ only by case (e.g. `…A` / `…a`, from about the 46th link) would have collided on the unique index.
 - Not done: Serilog/Application Insights wiring (do it in milestone 7 with the Azure resources), Turnstile CAPTCHA (only if bots show up).
 
-### D. Milestone 6: integration tests (~2 hrs)
-- [ ] `WebApplicationFactory<Program>` + Testcontainers `MsSql` fixture (Docker needed to run).
-- [ ] Flow tests: create -> redirect (302, correct `Location`) -> stats; duplicate alias; expired -> 410; unknown -> 404; rate limit -> 429; invalid URL -> 400.
-- [ ] Optional: Playwright test of the Razor form.
+### D. Milestone 6: integration tests: DONE
+- `WebApplicationFactory<Program>` + a shared Testcontainers SQL Server (`tests/UrlShortener.IntegrationTests`).
+- Covers create/redirect/expiry/aliases, async click stats, manage-token auth, deactivate (incl. cache eviction), form flow with antiforgery and post/redirect/get, error pages, health, security headers, and rate limiting (429).
+- Includes a regression test for the case-sensitive code collation (75 generated links).
+- Config (connection string, `RateLimits:CreatePerMinute`/`RedirectPerMinute`) is now read from the built host so tests can override it.
+- Not done: Playwright browser test of the form (optional); a CI workflow that runs these (milestone 7).
 
 ### E. Milestone 7: Azure + CI/CD (~3 hrs)
 - [ ] Provision: resource group, App Service (Linux, B1 or F1), Azure SQL (serverless or free offer), Application Insights. Prefer a Bicep file in `infra/`.

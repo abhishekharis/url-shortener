@@ -20,8 +20,9 @@ builder.Services.AddRazorPages();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-builder.Services.AddDbContext<AppDbContext>(o =>
-    o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
+// Read configuration from the built host (not `builder.Configuration`) so integration tests can override it.
+builder.Services.AddDbContext<AppDbContext>((sp, o) =>
+    o.UseSqlServer(sp.GetRequiredService<IConfiguration>().GetConnectionString("Default")));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<LinkRepository>();
@@ -33,23 +34,26 @@ builder.Services.AddHostedService<ClickRecorder>();
 builder.Services.AddHostedService<ExpiredLinkCleaner>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
-// Only POSTs (link creation) are limited; page views and redirects are not.
-builder.Services.AddRateLimiter(options =>
+builder.Services.AddRateLimiter(_ => { });
+builder.Services.AddOptions<RateLimiterOptions>().Configure<IConfiguration>((options, config) =>
 {
+    var createPerMinute = config.GetValue("RateLimits:CreatePerMinute", 10);
+    var redirectPerMinute = config.GetValue("RateLimits:RedirectPerMinute", 300);
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    // Only POSTs (link creation) are limited; page views are not.
     options.AddPolicy("create", ctx =>
         HttpMethods.IsPost(ctx.Request.Method)
             ? RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) })
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = createPerMinute, Window = TimeSpan.FromMinutes(1) })
             : RateLimitPartition.GetNoLimiter("none"));
-});
 
-// Redirects are cheap and cached, so the limit is generous; it only stops a single address hammering the service.
-builder.Services.Configure<RateLimiterOptions>(o =>
-    o.AddPolicy("redirect", ctx => RateLimitPartition.GetFixedWindowLimiter(
+    // Redirects are cheap and cached, so the limit is generous; it only stops one address hammering the service.
+    options.AddPolicy("redirect", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1) })));
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = redirectPerMinute, Window = TimeSpan.FromMinutes(1) }));
+});
 
 // App Service / reverse proxies terminate TLS, so trust X-Forwarded-* for scheme, host and client IP.
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
