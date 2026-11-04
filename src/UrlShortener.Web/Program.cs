@@ -1,4 +1,6 @@
 using System.Threading.RateLimiting;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +16,19 @@ if (!builder.Environment.IsDevelopment())
 {
     builder.Logging.ClearProviders();
     builder.Logging.AddJsonConsole();
+}
+
+// Telemetry to Application Insights, only when Azure provides a connection string (never in local dev or tests).
+if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+    builder.Services.AddOpenTelemetry().UseAzureMonitor();
+
+// Antiforgery cookies and the one-time manage-link TempData are encrypted with these keys. By default they live in
+// memory, so every restart/redeploy would invalidate them; point KeysPath at persistent storage (App Service: /home).
+if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
+{
+    builder.Services.AddDataProtection()
+        .SetApplicationName("UrlShortener")
+        .PersistKeysToFileSystem(new DirectoryInfo(keysPath));
 }
 
 builder.Services.AddRazorPages();
