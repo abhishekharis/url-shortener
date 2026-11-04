@@ -7,26 +7,17 @@ Last updated: 2026-11-03. App runs at http://localhost:8080 via `docker compose 
 | Milestone | Status | Notes |
 |---|---|---|
 | 1. Scaffold | Done | Solution, packages, SQL Server compose, Dockerfile |
-| 2. Core | **Mostly done** | Base62, create, redirect work. **No xUnit tests yet.** |
-| 3. Razor UI | Done | Create form, result + copy, recent links, 404/410/429 pages |
+| 2. Core | Done | Base62, create, redirect, plus 73 xUnit tests (Base62, validation, LinkService) |
+| 3. Razor UI | Done | Create form, result + copy, recent links, 404/410/429 pages, post/redirect/get |
 | 4. Tracking and stats | Not started | |
 | 5. Hardening | Partly done | Validation, reserved aliases, rate limiting already in |
 | 6. Integration tests | Not started | |
 | 7. Azure + CI/CD | Not started | |
 | 8. Polish | Not started | |
 
-## Next up (suggested order for tomorrow)
+## Next up (suggested order)
 
-### A. Finish milestone 2: unit tests (~1 hr)
-- [ ] Delete the template `UnitTest1.cs` in both test projects.
-- [ ] `Base62Tests`: encode/decode round trip, `0`, large values, invalid character throws.
-- [ ] `UrlValidatorTests`: http/https accepted; `javascript:`, `data:`, `ftp:`, relative URLs, empty, >2048 chars rejected; own-host rejected; alias rules and reserved words.
-- [ ] `LinkServiceTests` with a fake `ILinkRepository` and a fake `TimeProvider`:
-  - generated code is `Base62(id + offset)`
-  - custom alias is used as-is
-  - duplicate alias returns an error
-  - expiry date set correctly (and `null` for "never")
-  - resolve returns Found / NotFound / Expired and only counts clicks when Found
+### A. Milestone 2 unit tests: DONE (73 tests in tests/UrlShortener.UnitTests)
 
 ### B. Milestone 4: click tracking and private stats (~2-3 hrs)
 - [ ] `Clicks` table: `Id`, `LinkId` (FK, indexed), `ClickedAt`, `Referrer`, `UserAgent`, `IpHash`. Add an EF migration.

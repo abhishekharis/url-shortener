@@ -26,19 +26,25 @@ public class IndexModel(LinkService links) : PageModel
     public string CreatedJson => JsonSerializer.Serialize(
         new { code = Created!.Code, shortUrl = ShortUrl, url = Created.OriginalUrl }).Replace("<", "\\u003c");
 
-    public async Task OnPostAsync(CancellationToken ct)
+    /// <summary>Shows the result of a just-created link (reached via the post/redirect/get below).</summary>
+    public async Task OnGetAsync(string? created, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(created)) return;
+
+        Created = await links.GetAsync(created, ct);
+        if (Created is not null) ShortUrl = LinkResponse.ShortUrlFor(Created.Code, Request);
+    }
+
+    public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {
         var result = await links.CreateAsync(Url, Alias, ExpiryDays, Request.Host.Host, ct);
-        if (result.Succeeded)
-        {
-            Created = result.Link;
-            ShortUrl = LinkResponse.ShortUrlFor(Created!.Code, Request);
-            ModelState.Clear();
-            Url = Alias = null;
-        }
-        else
+        if (!result.Succeeded)
         {
             Error = result.Error;
+            return Page();
         }
+
+        // Redirect so refreshing the page doesn't resubmit the form and create a duplicate link.
+        return RedirectToPage(new { created = result.Link!.Code });
     }
 }
